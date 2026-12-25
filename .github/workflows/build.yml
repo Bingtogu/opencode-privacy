@@ -68,7 +68,10 @@ jobs:
         run: |
           cd opencode-app
           bun install
-          bun run --cwd packages/app build || bun run build:cli
+          cd packages/desktop
+          pwsh scripts/web.ps1 -NoServe || true
+          cd ../..
+          bun run build:cli
         env:
           OPENCODE_CHANNEL: latest
           OPENCODE_VERSION: 2.67.0
