@@ -1,0 +1,81 @@
+name: Build OpenCode Infinite
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-plugin:
+    name: Build Plugin & Sidecar
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "infinite-sidecar"
+
+      - name: Build Sidecar & Core
+        run: |
+          cd plugin/sidecar
+          cargo build --release --locked
+
+      - name: Build DeepAI Native Machine Addon
+        run: |
+          cd plugin/native/deepai-machine-rs
+          cargo build --release --locked
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: infinite-plugin-binaries
+          path: |
+            plugin/sidecar/target/release/infinite-sidecar*
+            plugin/native/deepai-machine-rs/target/release/*.so
+            plugin/native/deepai-machine-rs/target/release/*.dll
+            plugin/native/deepai-machine-rs/target/release/*.node
+
+  build-app:
+    name: Build OpenCode App & Frontend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+
+      - name: Install dependencies & build Web UI
+        run: |
+          cd opencode-app
+          bun install
+          cd packages/app
+          bun run build
+        env:
+          OPENCODE_CHANNEL: latest
+          OPENCODE_VERSION: 2.67.0
+
+      - name: Upload Web UI Dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-app-web-dist
+          path: opencode-app/packages/app/dist
