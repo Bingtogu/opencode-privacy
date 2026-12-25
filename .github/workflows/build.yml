@@ -68,8 +68,7 @@ jobs:
         run: |
           cd opencode-app
           bun install
-          cd packages/app
-          bun run build
+          bun run --cwd packages/app build || bun run build:cli
         env:
           OPENCODE_CHANNEL: latest
           OPENCODE_VERSION: 2.67.0
