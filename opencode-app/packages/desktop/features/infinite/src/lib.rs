@@ -18,7 +18,9 @@ use serde_json::Value;
 use std::sync::{Arc, mpsc};
 
 use opencode_ui::palette::Pal;
-use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Color, El, Key, KeyEvent, Tx};
+#[cfg(not(target_arch = "wasm32"))]
+use rune::TextEdit;
 
 pub const OVERLAY_ID: &str = "dialog.infinite";
 
@@ -881,6 +883,7 @@ pub fn select_mode(host: &mut dyn InfiniteHost, choice: String) {
     worker::spawn_set_mode(st.tx.clone(), waker, choice);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn seed_rotation_counter(st: &mut InfiniteState) {
     st.rotation_attempt = 1;
     st.rotation_budget = if st.rotate_forever {
