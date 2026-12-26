@@ -110,11 +110,18 @@ jobs:
           cd packages/desktop
           pwsh scripts/web.ps1 -NoServe
           cd ../..
-          bun run --cwd packages/cli script/build.ts --single --skip-web-ui
+          bun run --cwd packages/cli script/build.ts --single --baseline --skip-web-ui
         env:
           OPENCODE_CHANNEL: latest
           OPENCODE_VERSION: 2.67.0
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+      - name: Upload Rune Web bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: rune-web
+          path: opencode-app/packages/desktop/target/web
+          if-no-files-found: error
 
       - name: Upload Web UI Dist
         uses: actions/upload-artifact@v4
@@ -124,3 +131,79 @@ jobs:
             opencode-app/packages/desktop/target/web
             opencode-app/packages/cli/dist
           if-no-files-found: warn
+
+  build-windows:
+    name: Build Windows CLI & Plugin (x64 baseline)
+    runs-on: windows-latest
+    needs: build-app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: latest
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "infinite-windows"
+
+      - name: Download Rune Web bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: rune-web
+          path: rune-web
+
+      - name: Build Sidecar (Windows)
+        run: |
+          cd plugin/sidecar
+          cargo build --release --locked
+
+      - name: Build DeepAI Native Machine Addon (Windows)
+        run: |
+          cd plugin/native/deepai-machine-rs
+          cargo build --release --locked
+
+      - name: Stage Windows plugin binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path plugin/sidecar/bin | Out-Null
+          Copy-Item plugin/sidecar/target/release/infinite-sidecar.exe plugin/sidecar/bin/infinite-sidecar.exe -Force
+          # napi emits a .dll on Windows; index.cjs loads `./deepai_machine_rs.node`.
+          Copy-Item plugin/native/deepai-machine-rs/target/release/deepai_machine_rs.dll plugin/native/deepai-machine-rs/deepai_machine_rs.node -Force
+
+      - name: Build Windows CLI (x64 baseline, embedded Rune Web)
+        shell: pwsh
+        run: |
+          $web = Get-ChildItem -Path rune-web -Recurse -Filter index.html -File | Select-Object -First 1
+          if (-not $web) { throw 'Rune Web bundle (index.html) not found in rune-web artifact' }
+          $env:OPENCODE_WEB_DIR = Split-Path -Parent $web.FullName
+          Write-Host "OPENCODE_WEB_DIR=$env:OPENCODE_WEB_DIR"
+          cd opencode-app
+          bun install
+          bun run --cwd packages/cli script/build.ts --single --baseline
+        env:
+          OPENCODE_CHANNEL: latest
+          OPENCODE_VERSION: 2.67.0
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-windows-x64-baseline
+          path: |
+            opencode-app/packages/cli/dist
+            plugin/sidecar/bin/infinite-sidecar.exe
+            plugin/native/deepai-machine-rs/deepai_machine_rs.node
+            plugin/native/deepai-machine-rs/index.cjs
+          if-no-files-found: error
