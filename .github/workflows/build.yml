@@ -68,10 +68,16 @@ jobs:
         with:
           bun-version: latest
 
+      # FIX 1: Do NOT pass `targets:` here. The project pins its own toolchain via
+      # opencode-app/packages/desktop/rust-toolchain.toml (1.99.1), and rustup target
+      # installs are per-toolchain. Installing wasm32 for `stable` does nothing for 1.99.1.
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+
+      # FIX 2: Add the wasm target AFTER checkout, using whatever toolchain the repo selects.
+      # rustup respects rust-toolchain.toml when run inside the repo tree.
+      - name: Add wasm32 target (respects rust-toolchain.toml)
+        run: rustup target add wasm32-unknown-unknown
 
       - name: Cache Cargo registry and build
         uses: Swatinem/rust-cache@v2
@@ -80,7 +86,13 @@ jobs:
 
       - name: Install wasm-bindgen-cli
         run: |
-          VERSION=$(grep -A1 '^name = "wasm-bindgen"$' opencode-app/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          # Resolve the version from the lockfile that the build actually uses.
+          VERSION=$(grep -A1 '^name = "wasm-bindgen"$' opencode-app/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | head -n1)
+          if [ -z "$VERSION" ]; then
+            echo "Could not determine wasm-bindgen version from lockfile" >&2
+            exit 1
+          fi
+          echo "Installing wasm-bindgen-cli $VERSION"
           cargo install wasm-bindgen-cli --version "$VERSION" --locked
 
       - name: Install dependencies & build Web UI
@@ -104,3 +116,4 @@ jobs:
           path: |
             opencode-app/packages/desktop/target/web
             opencode-app/packages/cli/dist
+          if-no-files-found: warn
