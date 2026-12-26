@@ -76,8 +76,15 @@ jobs:
 
       # FIX 2: Add the wasm target AFTER checkout, using whatever toolchain the repo selects.
       # rustup respects rust-toolchain.toml when run inside the repo tree.
-      - name: Add wasm32 target (respects rust-toolchain.toml)
-        run: rustup target add wasm32-unknown-unknown
+      - name: Add wasm32 target for pinned toolchain
+        run: |
+          cd opencode-app/packages/desktop
+          TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "Pinned toolchain: $TOOLCHAIN"
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          rustup target add wasm32-unknown-unknown --toolchain "$TOOLCHAIN"
+          rustup show active-toolchain
+          rustup target list --installed
 
       - name: Cache Cargo registry and build
         uses: Swatinem/rust-cache@v2
