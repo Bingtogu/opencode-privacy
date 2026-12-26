@@ -44,6 +44,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+# Fork layout: the Cargo workspace root sits above packages/desktop, while assets stay under $root.
+$cargoRoot = $root
+while (-not (Test-Path -LiteralPath (Join-Path $cargoRoot 'Cargo.toml') -PathType Leaf)) {
+  $parent = Split-Path $cargoRoot -Parent
+  if ([string]::IsNullOrEmpty($parent) -or $parent -eq $cargoRoot) { throw "Cargo workspace root (Cargo.toml) not found above $root" }
+  $cargoRoot = $parent
+}
 if ($Playground -and -not $PSBoundParameters.ContainsKey('Port')) { $Port = 8791 }
 if (-not $Out) { $Out = Join-Path $root ($(if ($Playground) { 'target/web-playground' } else { 'target/web' })) }
 $fastRelease = [bool]$FastRelease -or $env:OPENCODE_WEB_FAST -eq '1'
@@ -218,10 +225,10 @@ if (-not $NoBuild) {
     } finally { Pop-Location }
   }
 
-  $meta = & $runCargo @wrap metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown --manifest-path (Join-Path $root 'Cargo.toml') | ConvertFrom-Json
+  $meta = & $runCargo @wrap metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown --manifest-path (Join-Path $cargoRoot 'Cargo.toml') | ConvertFrom-Json
   if ($LASTEXITCODE) { throw "cargo metadata failed ($LASTEXITCODE)" }
   $wasm = Join-Path $meta.target_directory "wasm32-unknown-unknown/$buildProfile/opencode_web.wasm"
-  $want = (Select-String (Join-Path $root 'Cargo.lock') -Pattern '^name = "wasm-bindgen"$' -Context 0, 1).Context.PostContext[0] -replace '.*"(.*)".*', '$1'
+  $want = (Select-String (Join-Path $cargoRoot 'Cargo.lock') -Pattern '^name = "wasm-bindgen"$' -Context 0, 1).Context.PostContext[0] -replace '.*"(.*)".*', '$1'
   $have = (& wasm-bindgen --version) -replace 'wasm-bindgen ', ''
   if ($have -ne $want) { throw "wasm-bindgen $have doesn't match Cargo.lock's ${want}: cargo install wasm-bindgen-cli --version $want --locked" }
 
