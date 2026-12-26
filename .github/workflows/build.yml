@@ -49,6 +49,10 @@ jobs:
   build-app:
     name: Build OpenCode App & Frontend
     runs-on: ubuntu-latest
+    env:
+      # opencode-app/.cargo/config.toml pins target-dir to a Windows path; override it so the
+      # Linux build does not put "C:/Temp/..." into LD_LIBRARY_PATH (path segment contains ':').
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
     steps:
       - name: Checkout repository
@@ -64,9 +68,25 @@ jobs:
         with:
           bun-version: latest
 
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "opencode-app"
+
+      - name: Install wasm-bindgen-cli
+        run: |
+          VERSION=$(grep -A1 '^name = "wasm-bindgen"$' opencode-app/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+
       - name: Install dependencies & build Web UI
         run: |
           cd opencode-app
+          chmod +x packages/desktop/apps/desktop/scripts/link-order-linux.sh
           bun install
           cd packages/desktop
           pwsh scripts/web.ps1 -NoServe
@@ -75,9 +95,12 @@ jobs:
         env:
           OPENCODE_CHANNEL: latest
           OPENCODE_VERSION: 2.67.0
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
       - name: Upload Web UI Dist
         uses: actions/upload-artifact@v4
         with:
           name: opencode-app-web-dist
-          path: opencode-app/packages/app/dist
+          path: |
+            opencode-app/packages/desktop/target/web
+            opencode-app/packages/cli/dist
